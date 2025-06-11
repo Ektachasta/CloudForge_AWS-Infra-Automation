@@ -92,6 +92,19 @@ terraform destroy -auto-approve
 - **Private Subnets:** (If needed) Can be used for databases or backend services.
 
 ---
+
+## 🔍 Sample Webpages Hosted on EC2
+
+Here are screenshots of the webpages hosted using the EC2 instance:
+
+### 🌐 Webpage Screenshot 1
+![Screenshot (78)](https://github.com/user-attachments/assets/2de8eb35-5e3e-4cfd-bd39-f2e76fbba637)
+
+### 🌐 Webpage Screenshot 2
+![Screenshot (84)](https://github.com/user-attachments/assets/36f08712-66ac-44fe-8452-85c3f15ea49e)
+
+---
+
 ## 🔧 Troubleshooting & Common Issues  
 
 ### ❌ Issue: Terraform provider errors?  
