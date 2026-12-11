@@ -15,9 +15,11 @@ This project focuses on **creating cloud infrastructure using Terraform** with a
 The following AWS resources will be provisioned using Terraform:  
 
 - **VPC** – A Virtual Private Cloud to isolate resources.  
-- **Subnets** – Two private subnets in different Availability Zones.  
-- **EC2 Instances** – Two application instances deployed in separate subnets.  
-- **Security Groups** – Control inbound and outbound traffic for instances.  
+- **Subnets** – Two public subnets (ALB, NAT gateway) and two private subnets (web servers) across two Availability Zones.  
+- **NAT Gateway** – Outbound-only internet access for the private instances (package installs, SSM).  
+- **EC2 Instances** – Two application instances in private subnets with no public IPs.  
+- **Security Groups** – Internet → ALB on port 80 only; ALB → web servers on port 80 only. No SSH ingress.  
+- **IAM Instance Profile** – `AmazonSSMManagedInstanceCore`, so shell access uses SSM Session Manager instead of SSH.  
 - **Application Load Balancer (ALB)** – Automatically distributes traffic across instances.  
 - **Target Groups & Health Checks** – Ensure traffic is routed only to healthy instances.  
 
@@ -58,38 +60,43 @@ terraform destroy -auto-approve
 ## 🔄 **Infrastructure Diagram**  
 
 ```txt
-                Internet
-                    │
-         ┌─────────▼─────────┐
-         │Load Balancer (ALB)│
-         └─────────┬─────────┘
-                   │
-       ┌──────────▼───────────┐
-       │   VPC (10.0.0.0/16)  │
-       └──────────┬───────────┘
-                  │
-      ┌──────────▼───────────┐
-      │    Public Subnet 1   │──────────┐
-      │   (AZ-1, 10.0.1.0/24)│          │
-      └──────────┬───────────┘          │
-                 │                      │
-        ┌───────▼────────┐       ┌──────▼────────┐
-        │    EC2-App1    │       │    EC2-App2   │
-        │  (Web Server)  │       │  (Web Server) │
-        └────────────────┘       └───────────────┘
-                 │                         │
-      ┌─────────▼─────────┐      ┌──────── ▼─────────┐
-      │    Private Subnet │      │   Private Subnet  │
-      │(AZ-2, 10.0.2.0/24)│      │(AZ-2, 10.0.3.0/24)│
-      └───────────────────┘      └───────────────────┘
+                         Internet
+                            │  HTTP :80
+                ┌───────────▼───────────┐
+                │ Application Load      │  alb-sg: 80 from 0.0.0.0/0
+                │ Balancer (public)     │
+                └─────┬───────────┬─────┘
+   VPC 10.0.0.0/16    │           │
+ ┌────────────────────┼───────────┼──────────────────────┐
+ │ Public 10.0.0.0/24 │           │ Public 10.0.1.0/24   │
+ │ (ap-south-1a)      │           │ (ap-south-1b)        │
+ │   NAT Gateway ◄────┼───┐   ┌───┼─── (outbound only)   │
+ │────────────────────┼───┼───┼───┼──────────────────────│
+ │ Private 10.0.10.0/24   │   │   Private 10.0.11.0/24   │
+ │ ┌───────────────┐      │   │      ┌───────────────┐   │
+ │ │ EC2 web 1     │──────┘   └──────│ EC2 web 2     │   │
+ │ │ no public IP  │                 │ no public IP  │   │
+ │ └───────────────┘                 └───────────────┘   │
+ │  web-sg: 80 from alb-sg only · no SSH · SSM access    │
+ └───────────────────────────────────────────────────────┘
 ```
 
 ### **Explanation of Components:**
 - **VPC (10.0.0.0/16):** A virtual network for all AWS resources.
-- **Public Subnets (AZ-1 & AZ-2):** Hosts EC2 instances with web applications.
-- **EC2 Instances:** Two web servers deployed in separate availability zones.
-- **Application Load Balancer (ALB):** Distributes traffic between EC2 instances.
-- **Private Subnets:** (If needed) Can be used for databases or backend services.
+- **Public Subnets (AZ-1 & AZ-2):** Host only the internet-facing ALB and the NAT gateway.
+- **Private Subnets (AZ-1 & AZ-2):** Host the two web servers, which have no public IP addresses.
+- **NAT Gateway:** Lets the private instances reach the internet outbound (apt, SSM) without being reachable inbound. A single NAT keeps lab cost down; production would use one per AZ.
+- **Application Load Balancer (ALB):** The only public entry point; distributes traffic between the EC2 instances.
+
+### 🔒 **Security Design**
+- Web servers accept HTTP **only from the ALB's security group**, not from the internet.
+- **No port 22** is open anywhere. Shell access uses **SSM Session Manager** through an IAM instance profile:
+  ```sh
+  aws ssm start-session --target <instance-id>
+  ```
+- Instances sit in private subnets, so they cannot be reached directly even if a rule were misconfigured.
+
+> 💰 **Cost note:** the NAT gateway is billed hourly plus per GB. Run `terraform destroy` when you are done.
 
 ---
 
